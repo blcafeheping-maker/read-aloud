@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>英日文朗讀器</title>
+<meta name="claude:search" content="A reading-aloud tool for English and Japanese articles. Import pasted text, .txt or saved .html web pages, or photos of text that Claude transcribes, then listen with word-by-word highlighting, choose a voice and adjust the speed. Clicking an English or Japanese word opens an offline dictionary card (English-Chinese, Japanese with readings and conjugation) with IPA, meanings and example sentences. Warm Morandi and earth-tone reading page (oat, terracotta, sage) with a light blue highlighter on the word being spoken, like a karaoke-style text-to-speech reader.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Noto+Serif+JP:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f1ea,#28231f);--card:light-dark(#fbf8f3,#312b26);--ink:light-dark(#3d3530,#ece3d8);--mute:light-dark(#8b7f74,#a89b8e);--plane:light-dark(#e6ddd1,#3b342e);--soft:light-dark(#ece4d8,#2f2925);--line:light-dark(#d8cdbf,#4a423b);--terra:light-dark(#a8735b,#c48f75);--terra2:light-dark(#8f5f4a,#d6a58b);--sage:light-dark(#8e9b82,#9fac93);--sage2:light-dark(#77856c,#b3bfa8);--hi:#ACD6FF;--hiink:#1f2a33;--sent:light-dark(#e6ebee,#33393c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px;padding:14px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.top h1{color:var(--terra2)}
+.top h1{font-size:20px;line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
+.top .sp{flex:1}
+.btn{min-height:44px;padding:0 20px;border:1px solid var(--line);background:var(--card);border-radius:999px;font-weight:500;display:inline-flex;align-items:center;gap:8px;transition:background-color .15s,box-shadow .15s,transform .1s}
+.btn:hover{background:var(--plane)}
+.btn:active{transform:translateY(1px)}
+.btn.solid{background:var(--terra);border-color:var(--terra);color:#fff;box-shadow:0 2px 8px rgba(120,80,60,.22)}
+.btn.solid:hover{background:var(--terra2);border-color:var(--terra2)}
+.btn.sage{background:var(--sage);border-color:var(--sage);color:#fff;box-shadow:0 2px 8px rgba(90,105,80,.22)}
+.btn.sage:hover{background:var(--sage2);border-color:var(--sage2)}
+.btn:disabled{opacity:.4;cursor:default}
+.ghost{border-color:var(--line)}
+</style>
+<header class="top">
+  <h1>英日文朗讀器</h1>
+  <span class="sp"></span>
+  <button class="btn" id="libBtn" aria-expanded="false">文章清單</button>
+  <button class="btn solid" id="newBtn">＋ 匯入文章</button>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:calc(100vh - 73px)}
+.lib{border-right:1px solid var(--line);background:var(--soft);padding:16px;position:sticky;top:73px;height:calc(100vh - 73px);overflow:auto}
+.lib h2{font-size:13px;color:var(--mute);font-weight:500;margin:4px 4px 10px}
+.lib ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.lib li{display:flex;align-items:stretch;border-radius:12px}
+.lib li.on{background:var(--plane)}
+.lib .open{flex:1;text-align:start;background:none;border:0;padding:10px 8px;min-height:44px}
+.lib .open b{display:block;font-weight:500;font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib .open small{color:var(--mute);font-size:13px}
+.lib .del{background:none;border:0;color:var(--mute);width:40px;font-size:13px}
+.lib .del.sure{color:#a04a3a;width:auto;padding:0 8px}
+.lib .empty{color:var(--mute);font-size:14px;padding:4px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.lib{position:fixed;inset:73px auto 0 0;width:min(300px,86vw);z-index:6;transform:translateX(-102%);transition:transform .2s;box-shadow:0 0 0 100vmax transparent}.lib.show{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.35)}}
+@media(min-width:901px){#libBtn{display:none}}
+</style>
+<div class="wrap">
+<aside class="lib" id="lib"><h2>最近的文章（存在這台電腦的瀏覽器）</h2><ul id="libList"></ul></aside>
+
+<main id="main">
+<style>
+.reader{max-width:780px;margin:0 auto;padding:40px clamp(16px,4vw,40px) 220px}
+.reader .meta{color:var(--mute);font-size:14px;margin-bottom:6px;display:flex;gap:12px;flex-wrap:wrap}
+.reader h2{font:600 clamp(28px,4vw,44px)/1.1 "Source Serif 4","Noto Serif JP",serif;margin:0 0 28px;letter-spacing:-.01em}
+.text{font-family:"Source Serif 4","Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;font-size:var(--fs,21px);line-height:1.75}
+.text p{margin:0 0 1em}
+.text .w{cursor:pointer;border-radius:3px;padding:.04em 0;transition:background-color .08s}
+.text .w:hover{background:var(--plane)}
+.text .cs{background:var(--sent)}
+.text .w.on{background:var(--hi);color:var(--hiink);box-shadow:0 0 0 2px var(--hi)}
+.text .w.lk{outline:2px solid var(--terra);outline-offset:1px}
+.sample{font-size:13px;color:var(--mute);border-left:3px solid var(--sage);padding-left:10px;margin:-12px 0 24px}
+.tip{font-size:14px;color:var(--mute);margin-top:40px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+<article class="reader">
+  <div class="meta" id="meta"></div>
+  <h2 id="docTitle"></h2>
+  <p class="sample" id="sampleNote" hidden>這是範例文章。點右上角「＋ 匯入文章」換成你自己的內容。</p>
+  <div class="text" id="text" lang="en"></div>
+  <p class="tip">點英文或日文的字可以查字典（離線：英漢 ECDICT、日文 JMdict），查詢視窗裡可以從那個字開始朗讀。快捷鍵：空白鍵 播放／暫停、← → 上一句／下一句、Esc 關閉查詢。</p>
+</article>
+</main>
+</div>
+
+<style>
+.player{position:fixed;left:0;right:0;bottom:0;z-index:4;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(80,60,45,.06)}
+@media(min-width:901px){.player{left:260px}}
+.seek{display:block;width:100%;margin:0;height:22px;accent-color:var(--terra);cursor:pointer}
+.pbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:4px clamp(12px,3vw,28px) 14px}
+.play{width:56px;height:56px;border-radius:50%;border:0;background:var(--terra);color:#fff;box-shadow:0 3px 10px rgba(120,80,60,.28);display:grid;place-items:center;flex:none}
+.play svg{width:24px;height:24px}
+.ico{width:44px;height:44px;border:1px solid var(--line);background:var(--bg);border-radius:50%;display:grid;place-items:center;flex:none}
+.ico svg{width:18px;height:18px}
+.grp{display:flex;align-items:center;gap:8px}
+.lbl{font-size:13px;color:var(--mute);white-space:nowrap}
+.rate{display:flex;align-items:center;gap:8px}
+.rate input{width:140px;accent-color:var(--sage)}
+.rate output{font-variant-numeric:tabular-nums;font-weight:700;width:3.4em}
+#hlOffOut{width:6.2em}
+.pbar select{height:40px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 8px;font-size:15px;max-width:210px}
+.mode{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.mode.ok{background:var(--sage);color:#fff}
+.pos{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;margin-left:auto}
+.fs{display:flex}
+.fs button{width:44px;height:40px;white-space:nowrap;border:1px solid var(--line);background:var(--bg)}
+.fs button:first-child{border-radius:999px 0 0 999px}.fs button:last-child{border-radius:0 999px 999px 0}
+.fs button+button{border-left:0}
+.warn{padding:6px clamp(12px,3vw,28px);font-size:14px;background:#e9d9c4;color:#5a4130}
+</style>
+<section class="player" aria-label="朗讀控制">
+  <div class="warn" id="warn" hidden></div>
+  <input type="range" class="seek" id="seek" min="0" max="0" value="0" aria-label="跳到第幾句">
+  <div class="pbar">
+    <div class="grp">
+      <button class="ico" id="prev" title="上一句" aria-label="上一句"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="play" id="play" aria-label="播放"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg></button>
+      <button class="ico" id="next" title="下一句" aria-label="下一句"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button class="ico" id="restart" title="從頭開始" aria-label="從頭開始"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg></button>
+    </div>
+    <label class="rate"><span class="lbl">語速</span><input type="range" id="rate" min="0.5" max="2" step="0.05" value="1"><output id="rateOut">1.00x</output></label>
+    <label class="rate" title="只在「位置用推算」時有用：標記落後就往右調，跑太快就往左調"><span class="lbl">標記微調</span><input type="range" id="hlOff" min="-1" max="1" step="0.05" value="0"><output id="hlOffOut">0.00 秒</output></label>
+    <label class="grp"><span class="lbl">英文語音</span><select id="vEn"></select><span class="mode" id="mEn"></span></label>
+    <label class="grp"><span class="lbl">日文語音</span><select id="vJa"></select><span class="mode" id="mJa"></span></label>
+    <div class="fs" role="group" aria-label="字體大小"><button id="fsDown" aria-label="字變小">A−</button><button id="fsUp" aria-label="字變大">A+</button></div>
+    <span class="pos" id="pos"></span>
+  </div>
+</section>
+
+
+<style>
+.pop{position:absolute;z-index:8;width:min(420px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 36px rgba(70,50,38,.2);padding:16px 18px 14px;overflow:auto}
+.pop[hidden]{display:none}
+.pop .hd{display:flex;align-items:center;gap:10px}
+.pop .hw{font:600 26px/1.15 "Source Serif 4",serif;margin:0;flex:1}
+.pop .x{width:36px;height:36px;border:0;background:none;font-size:18px;color:var(--mute)}
+.say{width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--sage2);display:inline-grid;place-items:center;flex:none}
+.say svg{width:16px;height:16px}
+.pop .ipa{color:var(--mute);font-size:15px;margin:2px 0 8px;font-family:"Noto Sans","Lucida Sans Unicode","Segoe UI",sans-serif}
+.pop .note{font-size:14px;background:var(--plane);border-radius:999px;padding:3px 12px;margin:0 0 10px;display:inline-block}
+.pop ol{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:4px}
+.pop li{font-size:16px;line-height:1.5}
+.pop .ps{display:inline-block;min-width:2.8em;font-size:13px;font-weight:700;color:var(--terra);font-style:italic}
+.pop h4{font-size:13px;color:var(--mute);font-weight:500;margin:12px 0 6px;border-top:1px solid var(--line);padding-top:10px}
+.pop .ex{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin-bottom:10px}
+.pop .ex .say{grid-row:span 2;width:32px;height:32px}
+.pop .en{font:17px/1.45 "Source Serif 4",serif}
+.pop .en b{background:var(--plane);font-weight:600;border-radius:3px}
+.pop .zh{font-size:14px;color:var(--mute)}
+.pop .ft{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;border-top:1px solid var(--line);padding-top:10px}
+.pop .ft small{font-size:12px;color:var(--mute)}
+.pop .none{color:var(--mute);font-size:15px}
+.pop .zhm{font-size:17px;font-weight:500}
+.pop .ens li{font-size:14px;color:var(--mute);line-height:1.45}
+.pop .ens{list-style:disc;padding-left:1.2em;gap:2px}
+.pop .enhint{font-size:12px;color:var(--mute);margin:4px 0 0}
+.pop .alts{display:grid;gap:4px}
+.pop .alt{text-align:start;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 10px;font-size:14px;line-height:1.4;cursor:pointer}
+.pop .alt:hover{background:var(--plane)}
+.pop .alt span{display:block;color:var(--mute);font-size:13px}
+</style>
+<div class="pop" id="pop" hidden role="dialog" aria-label="英漢查詢"></div>
+<style>
+.dlg{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+.dlg[hidden]{display:none}
+.box{background:var(--card);width:min(860px,100%);max-height:calc(100vh - 32px);overflow:auto;border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 50px rgba(60,40,30,.25);padding:24px clamp(16px,3vw,32px)}
+.box h2{font-size:28px;line-height:1.05;margin:0 0 6px}
+.box .sub{color:var(--mute);margin:0 0 20px;font-size:15px}
+.drop{border:2px dashed var(--line);border-radius:14px;background:var(--soft);padding:20px;display:grid;gap:12px;justify-items:start;margin-bottom:16px}
+.drop.over{border-color:var(--terra);background:var(--plane)}
+.drop .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.drop small{color:var(--mute);font-size:13px}
+.drop select{height:44px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
+.f{display:grid;gap:6px;margin-bottom:14px}
+.f span{font-size:14px;font-weight:500}
+.f input,.f textarea{border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:16px;border-radius:10px}
+.f textarea{min-height:260px;resize:vertical;font-family:"Source Serif 4","Noto Serif JP",serif;line-height:1.6}
+.prog{height:6px;background:var(--plane);margin:4px 0 2px;width:100%;border-radius:3px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--sage);transition:width .15s}
+.status{font-size:14px;color:var(--mute);min-height:1.4em}
+.status.err{color:#a04a3a}
+.acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
+</style>
+<div class="dlg" id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="box">
+    <h2 id="dlgT">匯入文章</h2>
+    <p class="sub">直接貼上文字，或把檔案拖進下面的框。匯入後可以先修改文字，再開始朗讀。</p>
+    <div class="drop" id="drop">
+      <div class="row">
+        <button class="btn" id="pickBtn">選擇檔案…</button>
+        <input type="file" id="file" multiple accept=".txt,.text,.md,.html,.htm,.xhtml,image/*" hidden>
+        <small>文字檔（.txt）、存下來的網頁（.html）、圖片（.png .jpg 等，可一次選多張）</small>
+      </div>
+      <small>圖片會交給 Claude 讀出上面的英文或日文（橫書、直書都可以），需要連上網路。也可以截圖後直接在下方文字框按 Ctrl＋V 貼上圖片。</small>
+      <div class="prog" id="prog" hidden><i></i></div>
+      <div class="status" id="status"></div>
+    </div>
+    <label class="f"><span>標題</span><input id="ttl" placeholder="沒填會用第一行當標題"></label>
+    <label class="f"><span>文章內容</span><textarea id="src" placeholder="在這裡貼上英文或日文文章…"></textarea></label>
+    <div class="acts">
+      <button class="btn" id="cancel">取消</button>
+      <button class="btn solid" id="go">開始朗讀</button>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const synth = window.speechSynthesis;
+const JA_RE = /[぀-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ]/g;
+const KANA_RE = /[぀-ヿｦ-ﾟ]/;
+
+const SAMPLE = {
+  id: 'sample', sample: true, title: 'Morning light（範例）', pos: 0,
+  text: `Every morning, the small bakery on the corner opens its doors at six. The smell of fresh bread drifts down the quiet street, and the first customers are usually students on their way to the station.
+
+The owner, a cheerful woman named Rina, learned to bake in Osaka before moving here ten years ago. She says the secret is simple: good flour, patience, and a little music while the dough rises.
+
+毎朝六時、角の小さなパン屋が店を開けます。焼きたてのパンの香りが静かな通りに広がり、最初のお客さんはたいてい駅へ向かう学生たちです。
+
+店主のリナさんは、十年前にこの町へ来る前、大阪でパン作りを学びました。秘訣はとても簡単だそうです。いい小麦粉と、忍耐と、生地が膨らむ間のちょっとした音楽です。`
+};
+
+let docs = store.get('reader.docs', []);
+let cur = null;
+let T = '';
+let tokens = [], starts = [], sents = [], tokSent = [];
+let curTok = -1, curSent = -1, playing = false, gen = 0;
+let rate = store.get('reader.rate', 1);
+let hlOff = store.get('reader.hloff', 0);
+let fs = store.get('reader.fs', 21);
+let voices = [];
+let support = store.get('reader.bsupport', {});
+let cps = store.get('reader.cps', {});
+let estRaf = 0, estState = null, saveTimer = 0, rateTimer = 0, lastUserScroll = 0;
+
+/* ---------- text model ---------- */
+function langOf(s){
+  const j = (s.match(JA_RE) || []).length;
+  const n = s.replace(/\s/g, '').length || 1;
+  return (KANA_RE.test(s) || j / n > 0.3) ? 'ja' : 'en';
+}
+function docLangOf(s){ const j = (s.match(JA_RE) || []).length; const n = s.replace(/\s/g, '').length || 1; return j / n > 0.3 ? 'ja' : 'en'; }
+function seg(locale, g){ try{ return new Intl.Segmenter(locale, { granularity: g }); }catch(e){ return null; } }
+
+function chunkSentence(s, e){
+  const out = [];
+  let a = s;
+  while (e - a > 220){
+    const part = T.slice(a, a + 220);
+    let cut = -1;
+    for (let i = part.length - 1; i > 80; i--){ if (/[,，、;；:：]/.test(part[i])){ cut = i + 1; break; } }
+    if (cut < 0){ for (let i = part.length - 1; i > 80; i--){ if (part[i] === ' '){ cut = i + 1; break; } } }
+    if (cut < 0) cut = 220;
+    out.push([a, a + cut]); a += cut;
+  }
+  out.push([a, e]);
+  return out;
+}
+
+function build(){
+  const box = $('text');
+  box.textContent = '';
+  tokens = []; starts = []; sents = []; tokSent = [];
+  const docLang = docLangOf(T);
+  box.lang = docLang;
+  const wSeg = seg(docLang === 'ja' ? 'ja' : 'en', 'word');
+  const sSeg = seg(docLang === 'ja' ? 'ja' : 'en', 'sentence');
+  const frag = document.createDocumentFragment();
+  let base = 0;
+  for (const line of T.split('\n')){
+    if (line.trim()){
+      const p = document.createElement('p');
+      const parts = wSeg ? [...wSeg.segment(line)] : line.split(/(\s+)/).reduce((a, x) => { a.push({ segment: x, index: a.length ? a[a.length - 1].index + a[a.length - 1].segment.length : 0, isWordLike: /\S/.test(x) }); return a; }, []);
+      for (const sg of parts){
+        if (!sg.segment) continue;
+        if (/^\s+$/.test(sg.segment)){ p.appendChild(document.createTextNode(sg.segment)); continue; }
+        const el = document.createElement('span');
+        el.className = 'w';
+        el.textContent = sg.segment;
+        el.dataset.i = tokens.length;
+        const s = base + sg.index;
+        tokens.push({ s, e: s + sg.segment.length, el, word: sg.isWordLike !== false });
+        starts.push(s);
+        p.appendChild(el);
+      }
+      frag.appendChild(p);
+      const ss = sSeg ? [...sSeg.segment(line)].map(x => [x.index, x.index + x.segment.length]) : [[0, line.length]];
+      for (let [a, b] of ss){
+        a += base; b += base;
+        while (a < b && /\s/.test(T[a])) a++;
+        while (b > a && /\s/.test(T[b - 1])) b--;
+        if (b <= a) continue;
+        for (const [x, y] of chunkSentence(a, b)) sents.push({ s: x, e: y, lang: langOf(T.slice(x, y)) });
+      }
+    }
+    base += line.length + 1;
+  }
+  box.appendChild(frag);
+  let k = 0;
+  for (let i = 0; i < tokens.length; i++){
+    while (k < sents.length - 1 && tokens[i].s >= sents[k].e) k++;
+    tokSent.push(k);
+  }
+  box.style.setProperty('--fs', fs + 'px');
+  $('seek').max = Math.max(0, sents.length - 1);
+  curTok = -1; curSent = -1;
+}
+
+function tokAt(off){
+  let lo = 0, hi = starts.length - 1, r = 0;
+  while (lo <= hi){ const m = (lo + hi) >> 1; if (starts[m] <= off){ r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+function sentAt(off){
+  for (let i = 0; i < sents.length; i++) if (off < sents[i].e) return i;
+  return sents.length - 1;
+}
+
+/* ---------- highlighting ---------- */
+function markSent(k){
+  if (k === curSent) return;
+  if (curSent >= 0) for (const t of tokens) if (t.el.classList.contains('cs')) t.el.classList.remove('cs');
+  curSent = k;
+  if (k < 0) return;
+  const S = sents[k];
+  for (let i = tokAt(S.s); i < tokens.length && tokens[i].s < S.e; i++) tokens[i].el.classList.add('cs');
+  $('seek').value = k;
+  $('pos').textContent = `第 ${k + 1} ／ ${sents.length} 句`;
+}
+function setTok(i){
+  if (i === curTok || i < 0 || i >= tokens.length) return;
+  if (curTok >= 0 && tokens[curTok]) tokens[curTok].el.classList.remove('on');
+  curTok = i;
+  const el = tokens[i].el;
+  el.classList.add('on');
+  if (Date.now() - lastUserScroll > 2500){
+    const r = el.getBoundingClientRect();
+    const bottom = innerHeight - ($('dlg').hidden ? document.querySelector('.player').offsetHeight : 0);
+    if (r.top < 90 || r.bottom > bottom - 30) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(savePos, 800);
+}
+function savePos(){
+  if (!cur || curTok < 0) return;
+  cur.pos = tokens[curTok].s;
+  if (!cur.sample){ store.set('reader.docs', docs); renderLib(); }
+  else store.set('reader.samplePos', cur.pos);
+}
+
+/* ---------- voices ---------- */
+function voiceKey(v){ return v ? v.voiceURI || v.name : ''; }
+function fillVoices(){
+  voices = synth ? synth.getVoices() : [];
+  for (const [lang, sel, keyName] of [['en', $('vEn'), 'reader.vEn'], ['ja', $('vJa'), 'reader.vJa']]){
+    const list = voices.filter(v => (v.lang || '').replace('_', '-').toLowerCase().startsWith(lang));
+    list.sort((a, b) => (/natural|neural|online|premium|enhanced/i.test(b.name) - /natural|neural|online|premium|enhanced/i.test(a.name)) || a.name.localeCompare(b.name));
+    const saved = store.get(keyName, '');
+    sel.innerHTML = '';
+    if (!list.length){
+      const o = document.createElement('option');
+      o.textContent = lang === 'ja' ? '找不到日文語音' : '找不到英文語音';
+      o.value = '';
+      sel.appendChild(o); sel.disabled = true;
+      continue;
+    }
+    sel.disabled = false;
+    for (const v of list){
+      const o = document.createElement('option');
+      o.value = voiceKey(v);
+      o.textContent = `${v.name.replace(/^Microsoft |^Google /, '').replace(/ - (English|Japanese).*$/, '')} · ${v.lang}${v.localService ? '' : ' · 線上'}`;
+      sel.appendChild(o);
+    }
+    const pick = list.find(v => voiceKey(v) === saved) || list.find(v => /natural/i.test(v.name)) || list.find(v => v.default) || list[0];
+    sel.value = voiceKey(pick);
+  }
+  updateModes();
+  checkVoices();
+}
+function voiceFor(lang){
+  const key = (lang === 'ja' ? $('vJa') : $('vEn')).value;
+  return voices.find(v => voiceKey(v) === key) || null;
+}
+function updateModes(){
+  for (const [lang, el] of [['en', $('mEn')], ['ja', $('mJa')]]){
+    const v = voiceFor(lang);
+    const s = v ? support[voiceKey(v)] : undefined;
+    el.textContent = !v ? '' : s === true ? '逐字精準' : s === false ? '位置用推算' : '';
+    el.className = 'mode' + (s === true ? ' ok' : '');
+    el.title = s === false ? '這個語音不會回報唸到哪個字，標記位置是依語速推算的。想要精準標記，可以換成 Edge 的「Natural」語音或系統內建語音。' : '';
+    el.hidden = !el.textContent;
+  }
+}
+function checkVoices(){
+  const w = $('warn');
+  if (!synth){ w.textContent = '這個瀏覽器不支援語音朗讀，請改用 Chrome、Edge 或 Safari。'; w.hidden = false; return; }
+  const needJa = sents.some(s => s.lang === 'ja');
+  if (needJa && voices.length && !voices.some(v => /^ja/i.test(v.lang))){
+    w.textContent = '這台電腦沒有日文語音。Windows：設定 › 時間與語言 › 語音 › 新增語音（日本語）；Mac：系統設定 › 輔助使用 › 朗讀內容 › 系統語音。用 Edge 瀏覽器也會內建線上日文語音。';
+    w.hidden = false;
+  } else w.hidden = true;
+}
+
+/* ---------- speaking ---------- */
+function setPlayIcon(){
+  $('play').innerHTML = playing
+    ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>';
+  $('play').setAttribute('aria-label', playing ? '暫停' : '播放');
+}
+function stopSpeech(){
+  gen++;
+  stopEst();
+  if (synth) synth.cancel();
+}
+function playFrom(off){
+  if (!synth || !sents.length) return;
+  stopSpeech();
+  playing = true; setPlayIcon();
+  const g = gen;
+  setTimeout(() => { if (g === gen && playing) speakSent(sentAt(off), off); }, 60);
+}
+function pause(){
+  playing = false; setPlayIcon();
+  stopSpeech();
+  savePos();
+}
+function curOffset(){ return curTok >= 0 ? tokens[curTok].s : (cur && cur.pos) || 0; }
+function toggle(){ if (playing) pause(); else playFrom(curOffset()); }
+
+function weight(t, lang){
+  const s = T.slice(t.s, t.e);
+  if (!t.word){
+    if (/[.。!?！？]/.test(s)) return lang === 'ja' ? 3 : 6;
+    if (/[,，、;；:：]/.test(s)) return lang === 'ja' ? 2 : 4;
+    return 0.5;
+  }
+  if (lang === 'ja'){
+    let w = 0;
+    for (const ch of s) w += /[㐀-鿿]/.test(ch) ? 1.7 : /[a-z0-9]/i.test(ch) ? 0.6 : 1;
+    return w;
+  }
+  return s.length + 1.5;
+}
+
+function speakSent(k, from){
+  if (!playing) return;
+  if (k >= sents.length){ playing = false; setPlayIcon(); return; }
+  const S = sents[k];
+  from = Math.max(from == null ? S.s : from, S.s);
+  if (from >= S.e) return speakSent(k + 1);
+  const v = voiceFor(S.lang);
+  const vk = voiceKey(v) || S.lang;
+  let end = S.e;
+  if (support[vk] === false) end = clauseEnd(from, S.e, S.lang);
+  const text = T.slice(from, end);
+  if (!text.trim()) return end < S.e ? speakSent(k, end) : speakSent(k + 1);
+  const g = ++gen;
+  const u = new SpeechSynthesisUtterance(text);
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : (S.lang === 'ja' ? 'ja-JP' : 'en-US');
+  u.rate = rate;
+  markSent(k);
+  setTok(tokAt(from));
+  let gotB = false, t0 = 0, estimating = false;
+  const range = [];
+  for (let i = tokAt(from); i < tokens.length && tokens[i].s < end; i++){
+    range.push([i, (range.length ? range[range.length - 1][1] : 0) + weight(tokens[i], S.lang)]);
+  }
+  const total = range.length ? range[range.length - 1][1] : 1;
+  u.onstart = () => {
+    if (g !== gen) return;
+    t0 = performance.now();
+    if (support[vk] !== true){ estimating = true; startEst(g, range, vk, S.lang, t0); }
+  };
+  u.onboundary = e => {
+    if (g !== gen) return;
+    if (e.name && e.name !== 'word') return;
+    if (!gotB){ gotB = true; if (support[vk] !== true){ support[vk] = true; store.set('reader.bsupport', support); updateModes(); } }
+    estimating = false; stopEst();
+    setTok(tokAt(from + e.charIndex));
+  };
+  u.onend = () => {
+    if (g !== gen) return;
+    stopEst();
+    const dur = (performance.now() - t0) / 1000;
+    if (!gotB && range.length > 4 && support[vk] === undefined){ support[vk] = false; store.set('reader.bsupport', support); updateModes(); }
+    if (estimating && t0 && dur > 0.8 && range.length > 3){
+      const key = vk + '|' + S.lang;
+      const actual = total / dur / rate;
+      const prev = cps[key] || actual;
+      cps[key] = Math.min(60, Math.max(3, prev * 0.6 + actual * 0.4));
+      store.set('reader.cps', cps);
+    }
+    if (playing){ if (end < S.e) speakSent(k, end); else speakSent(k + 1); }
+  };
+  u.onerror = e => {
+    if (g !== gen) return;
+    if (e.error === 'interrupted' || e.error === 'canceled') return;
+    stopEst();
+    if (playing){ if (end < S.e) speakSent(k, end); else speakSent(k + 1); }
+  };
+  window.__u = u;
+  if (synth.paused) synth.resume();
+  synth.speak(u);
+}
+function clauseEnd(from, e, lang){
+  // split at clause punctuation so the estimate re-syncs often; keep pieces long enough to sound natural
+  const min = lang === 'ja' ? 8 : 25;
+  const re = lang === 'ja' ? /[、，,；;：:]/ : /[,，;；:：—]/;
+  for (let i = from + min; i < e - (lang === 'ja' ? 4 : 10); i++){
+    if (re.test(T[i])) return i + 1;
+  }
+  return e;
+}
+function startEst(g, range, vk, lang, t0){
+  stopEst();
+  const key = vk + '|' + lang;
+  const base = cps[key] || (lang === 'ja' ? 8.5 : 15);
+  const step = () => {
+    if (g !== gen) return;
+    const w = Math.max(0, (performance.now() - t0) / 1000 + hlOff) * base * rate;
+    let i = range.findIndex(r => r[1] > w);
+    if (i < 0) i = range.length - 1;
+    setTok(range[i][0]);
+    estRaf = requestAnimationFrame(step);
+  };
+  estRaf = requestAnimationFrame(step);
+}
+function stopEst(){ if (estRaf) cancelAnimationFrame(estRaf); estRaf = 0; }
+
+function jumpSent(d){
+  const k = Math.min(sents.length - 1, Math.max(0, (curSent < 0 ? 0 : curSent) + d));
+  if (!sents[k]) return;
+  lastUserScroll = 0;
+  if (playing) playFrom(sents[k].s);
+  else { markSent(k); setTok(tokAt(sents[k].s)); savePos(); }
+}
+
+/* ---------- documents ---------- */
+function openDoc(d){
+  if (playing) pause();
+  closePop();
+  cur = d;
+  T = d.text;
+  $('docTitle').textContent = d.title;
+  $('sampleNote').hidden = !d.sample;
+  const chars = T.replace(/\s/g, '').length;
+  $('meta').textContent = '';
+  for (const s of [docLangOf(T) === 'ja' ? '日文為主' : '英文為主', `${chars.toLocaleString()} 字元`, d.src || '']) if (s){ const x = document.createElement('span'); x.textContent = s; $('meta').appendChild(x); }
+  build();
+  const pos = d.sample ? store.get('reader.samplePos', 0) : (d.pos || 0);
+  if (tokens.length){ markSent(sentAt(pos)); setTok(tokAt(pos)); }
+  else $('pos').textContent = '';
+  checkVoices();
+  store.set('reader.last', d.id);
+  renderLib();
+  $('lib').classList.remove('show');
+  if (pos === 0) scrollTo(0, 0);
+}
+function renderLib(){
+  const ul = $('libList');
+  ul.textContent = '';
+  const list = docs.slice().sort((a, b) => b.t - a.t);
+  if (!list.length){
+    const li = document.createElement('li'); li.className = 'empty'; li.textContent = '還沒有匯入的文章。'; ul.appendChild(li);
+  }
+  for (const d of list){
+    const li = document.createElement('li');
+    if (cur && cur.id === d.id) li.className = 'on';
+    const b = document.createElement('button'); b.className = 'open';
+    const t = document.createElement('b'); t.textContent = d.title;
+    const s = document.createElement('small');
+    const pct = d.text.length ? Math.round((d.pos || 0) / d.text.length * 100) : 0;
+    s.textContent = `${new Date(d.t).toLocaleDateString('zh-TW')} · 讀到 ${pct}%`;
+    b.append(t, s);
+    b.onclick = () => openDoc(d);
+    const x = document.createElement('button'); x.className = 'del'; x.textContent = '✕'; x.setAttribute('aria-label', '刪除 ' + d.title);
+    x.onclick = () => {
+      if (!x.classList.contains('sure')){ x.classList.add('sure'); x.textContent = '確定刪除？'; setTimeout(() => { x.classList.remove('sure'); x.textContent = '✕'; }, 3000); return; }
+      docs = docs.filter(z => z.id !== d.id);
+      store.set('reader.docs', docs);
+      if (cur && cur.id === d.id) openDoc(docs[0] || SAMPLE); else renderLib();
+    };
+    li.append(b, x);
+    ul.appendChild(li);
+  }
+}
+
+/* ---------- import ---------- */
+function clean(s){
+  return s.replace(/\r\n?/g, '\n').replace(/[​-‍﻿]/g, '').replace(/ /g, ' ')
+    .split('\n').map(l => l.replace(/[ \t]+$/,'')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function decode(buf, isHtml){
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder('utf-8').decode(b);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  if (isHtml){
+    const head = new TextDecoder('latin1').decode(b.slice(0, 4096));
+    const m = head.match(/charset\s*=\s*["']?([\w-]+)/i);
+    if (m){ try{ return new TextDecoder(m[1]).decode(b); }catch(e){} }
+  }
+  for (const enc of ['utf-8', 'shift_jis', 'euc-jp', 'big5']){
+    try{ return new TextDecoder(enc, { fatal: true }).decode(b); }catch(e){}
+  }
+  return new TextDecoder('windows-1252').decode(b);
+}
+function fromHtml(html){
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const title = (doc.querySelector('meta[property="og:title"]') || {}).content || (doc.querySelector('h1') || {}).textContent || doc.title || '';
+  doc.querySelectorAll('script,style,noscript,iframe,svg,canvas,nav,header,footer,aside,form,button,select,input,rt,rp,template,[hidden],[aria-hidden=true],.ad,.ads,.advert,.share,.social,.related,.comments,#comments').forEach(n => n.remove());
+  let root = doc.querySelector('article') || doc.querySelector('main') || doc.querySelector('[role=main]');
+  if (!root){
+    let best = null, bestScore = 0;
+    const score = new Map();
+    for (const p of doc.querySelectorAll('p')){
+      const len = p.textContent.trim().length;
+      if (len < 25) continue;
+      const par = p.parentElement;
+      score.set(par, (score.get(par) || 0) + len);
+    }
+    for (const [el, s] of score) if (s > bestScore){ best = el; bestScore = s; }
+    root = best || doc.body;
+  }
+  const SEL = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,dt,dd';
+  const out = [];
+  const blocks = [...root.querySelectorAll(SEL)].filter(el => !el.querySelector(SEL));
+  if (blocks.length){
+    for (const el of blocks){
+      const t = el.tagName === 'PRE' ? el.textContent : el.textContent.replace(/\s+/g, ' ').trim();
+      if (t) out.push(t);
+    }
+  }
+  let text = out.join('\n\n');
+  if (text.length < 40) text = (root.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n');
+  return { title: title.replace(/\s+/g, ' ').trim(), text: clean(text) };
+}
+function appendSrc(t){
+  const ta = $('src');
+  ta.value = ta.value.trim() ? ta.value.trim() + '\n\n' + t : t;
+}
+function status(msg, err){ $('status').textContent = msg; $('status').className = 'status' + (err ? ' err' : ''); }
+function progress(p){ const pr = $('prog'); if (p == null){ pr.hidden = true; return; } pr.hidden = false; pr.firstElementChild.style.width = Math.round(p * 100) + '%'; }
+
+async function handleFiles(files){
+  const list = [...files];
+  const imgs = list.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+  for (const f of list){
+    if (imgs.includes(f)) continue;
+    try{
+      const buf = await f.arrayBuffer();
+      const isHtml = /\.(x?html?)$/i.test(f.name) || /^text\/html/.test(f.type);
+      let str = decode(buf, isHtml);
+      if (!isHtml && /^\s*<(!doctype html|html)/i.test(str)){ const r = fromHtml(str); str = r.text; }
+      if (isHtml){
+        const r = fromHtml(str);
+        if (!$('ttl').value && r.title) $('ttl').value = r.title;
+        appendSrc(r.text);
+        status(`已從「${f.name}」取出正文，共 ${r.text.length.toLocaleString()} 字元。可以先檢查一下內容。`);
+      } else {
+        appendSrc(clean(str));
+        if (!$('ttl').value) $('ttl').value = f.name.replace(/\.[^.]+$/, '');
+        status(`已匯入「${f.name}」。`);
+      }
+    }catch(e){ status(`「${f.name}」讀取失敗：${e.message}`, true); }
+  }
+  if (imgs.length) await ocrImages(imgs);
+}
+
+/* ---------- image text (read by Claude) ---------- */
+const samplePromise = (window.claude && claude.use) ? claude.use('sample').catch(() => null) : Promise.resolve(null);
+async function shrink(file){
+  try{
+    const bmp = await createImageBitmap(file);
+    const max = 2200, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (sc === 1 && file.size < 3.5e6 && /png|jpe?g|webp|gif/.test(file.type)) return file;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+  }catch(e){ return file; }
+}
+const OCR_PROMPT = `Transcribe the English and/or Japanese text in this image exactly as written, so it can be read aloud.
+Rules:
+- Output only the transcribed text. No comments, no quotation marks, no markdown.
+- Keep the original language; do not translate or fix wording.
+- Separate paragraphs with one blank line. Join lines that belong to the same paragraph (English: with a space and undo end-of-line hyphenation; Japanese: with no space).
+- Vertical Japanese is read column by column from right to left.
+- Leave out furigana, page numbers, running headers and other decoration.
+- If the image contains no readable text, output nothing.`;
+async function ocrImages(imgs){
+  const sample = await samplePromise;
+  if (!sample){ status('這個檢視方式不能辨識圖片。請在 claude.ai 上開啟這個頁面再試。', true); return; }
+  $('go').disabled = true;
+  try{
+    for (let i = 0; i < imgs.length; i++){
+      status(`正在辨識圖片 ${i + 1} ／ ${imgs.length}…`);
+      progress((i + 0.1) / imgs.length);
+      const blob = await shrink(imgs[i]);
+      let n = 0;
+      const r = await sample(OCR_PROMPT, { images: [blob], modelTier: 'default', cache: false,
+        onText: ({ text }) => { n = text.length; status(`正在辨識圖片 ${i + 1} ／ ${imgs.length}…已讀出 ${n} 字元`); } });
+      const t = clean(r.text || '');
+      if (t) appendSrc(t);
+      progress((i + 1) / imgs.length);
+    }
+    progress(null);
+    status('圖片辨識完成。可能有少數錯字，建議先檢查再朗讀。');
+    if (!$('ttl').value && imgs[0].name && !/^image\.\w+$/.test(imgs[0].name)) $('ttl').value = imgs[0].name.replace(/\.[^.]+$/, '');
+  }catch(e){
+    progress(null);
+    const msg = e && e.code === 'not_granted' ? '沒有取得辨識圖片的權限。'
+      : e && e.code === 'rate_limited' ? '辨識次數暫時到上限了，請稍後再試。'
+      : '圖片辨識失敗：' + (e && e.message || e);
+    status(msg, true);
+  }finally{ $('go').disabled = false; }
+}
+
+/* ---------- dictionary file loading (fetch, or local pick + IndexedDB cache) ---------- */
+const DFILE = { en: 'dict.json', ja: 'dict_ja.json' };
+function idb(){
+  return new Promise((ok, no) => {
+    try{
+      const q = indexedDB.open('reader-dicts', 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('f');
+      q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+    }catch(e){ no(e); }
+  });
+}
+async function idbGet(k){
+  try{ const db = await idb(); return await new Promise(ok => { const r = db.transaction('f').objectStore('f').get(k); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); }
+  catch(e){ return null; }
+}
+async function idbPut(k, v){
+  try{ const db = await idb(); await new Promise(ok => { const t = db.transaction('f', 'readwrite'); t.objectStore('f').put(v, k); t.oncomplete = ok; t.onerror = ok; }); }
+  catch(e){}
+}
+class NeedFile extends Error { constructor(kind){ super('need file'); this.kind = kind; } }
+async function readDictText(kind, onp){
+  const name = DFILE[kind];
+  let r = null;
+  try{ r = await fetch(name); }catch(e){ r = null; }
+  if (r && r.ok){
+    if (r.body && onp){
+      const reader = r.body.getReader(), parts = []; let got = 0;
+      for (;;){ const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onp(got); }
+      const all = new Uint8Array(got); let o = 0; for (const p of parts){ all.set(p, o); o += p.length; }
+      return new TextDecoder().decode(all);
+    }
+    return await r.text();
+  }
+  const cached = await idbGet(name);
+  if (cached) return cached;
+  throw new NeedFile(kind);
+}
+function needFileHtml(kind){
+  const name = DFILE[kind];
+  return `<div class="none" style="line-height:1.7">在本機直接開啟網頁時，瀏覽器不允許自動讀取字典檔。<br>請選擇和網頁放在一起的 <b>${name}</b>（可以同時選 dict.json 和 dict_ja.json）。只要選一次，之後會記住。</div>`
+    + `<div class="ft"><small>選好後會自動查詢</small><button class="btn sage" id="pickDict">選擇字典檔</button></div>`;
+}
+function bindPick(pop, retry){
+  const b = pop.querySelector('#pickDict'); if (!b) return;
+  b.onclick = () => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json'; inp.multiple = true;
+    inp.onchange = async () => {
+      b.disabled = true; b.textContent = '讀取中…';
+      for (const f of inp.files){
+        const text = await f.text();
+        const head = text.slice(0, 12).replace(/\s/g, '');
+        const isJa = /ja/i.test(f.name) || head.startsWith('{"e":');
+        await idbPut(isJa ? DFILE.ja : DFILE.en, text);
+      }
+      retry();
+    };
+    inp.click();
+  };
+}
+/* ---------- offline EN-ZH lookup (ECDICT + Tatoeba) ---------- */
+let DICT = null, dictP = null, popTok = -1, popRange = null;
+const INF_LAB = { b: '現在式', p: '過去式', d: '過去分詞', i: '現在分詞', '3': '第三人稱單數', s: '複數', r: '比較級', t: '最高級' };
+const SPK = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>';
+function esc(x){ return String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function loadDict(onp){
+  if (DICT) return Promise.resolve(DICT);
+  if (dictP) return dictP;
+  dictP = (async () => {
+    const text = await readDictText('en', onp);
+    DICT = JSON.parse(text);
+    return DICT;
+  })();
+  dictP.catch(() => { dictP = null; });
+  return dictP;
+}
+function isEnWord(k){ const t = tokens[k]; return t && t.word && /^[A-Za-z][A-Za-z'’\-]*$/.test(T.slice(t.s, t.e)); }
+function joined(a, b){ return /^[ \t]+$/.test(T.slice(tokens[a].e, tokens[b].s)) || tokens[a].e === tokens[b].s; }
+function norm(w){ return w.toLowerCase().replace(/’/g, "'"); }
+function lemmaOf(w){ const inf = DICT.i[w]; return inf ? inf[0] : w; }
+function guessLemma(w){
+  const D = DICT.d, tries = [];
+  if (/'s$/.test(w)) tries.push(w.slice(0, -2));
+  if (/ies$/.test(w)) tries.push(w.slice(0, -3) + 'y');
+  if (/es$/.test(w)) tries.push(w.slice(0, -2));
+  if (/s$/.test(w)) tries.push(w.slice(0, -1));
+  if (/ied$/.test(w)) tries.push(w.slice(0, -3) + 'y');
+  if (/ed$/.test(w)){ tries.push(w.slice(0, -2), w.slice(0, -1)); if (/(.)\1ed$/.test(w)) tries.push(w.slice(0, -3)); }
+  if (/ing$/.test(w)){ tries.push(w.slice(0, -3), w.slice(0, -3) + 'e'); if (/(.)\1ing$/.test(w)) tries.push(w.slice(0, -4)); }
+  if (/ly$/.test(w)) tries.push(w.slice(0, -2));
+  return tries.find(x => x.length > 1 && D[x]) || null;
+}
+function findPhrase(i){
+  let a = i, b = i;
+  while (a > 0 && a > i - 3 && isEnWord(a - 1) && joined(a - 1, a)) a--;
+  while (b < tokens.length - 1 && b < i + 3 && isEnWord(b + 1) && joined(b, b + 1)) b++;
+  let best = null;
+  for (let s = a; s <= i; s++) for (let e = b; e >= i; e--){
+    const n = e - s + 1;
+    if (n < 2 || n > 4 || (best && n <= best.n)) continue;
+    const ws = []; for (let k = s; k <= e; k++) ws.push(norm(T.slice(tokens[k].s, tokens[k].e)));
+    const v1 = ws.join(' '), v2 = [lemmaOf(ws[0])].concat(ws.slice(1)).join(' '), v3 = ws.map(lemmaOf).join(' ');
+    const key = [v1, v2, v3].find(k => DICT.d[k]);
+    if (key) best = { n, s, e, key };
+  }
+  return best;
+}
+function renderEntry(key, shown, note){
+  const e = DICT.d[key];
+  let h = `<div class="hd"><h3 class="hw">${esc(shown)}</h3><button class="say" data-say="${esc(shown)}" aria-label="唸這個字">${SPK}</button><button class="x" id="popX" aria-label="關閉">✕</button></div>`;
+  if (e[0]) h += `<div class="ipa">/${esc(e[0])}/</div>`;
+  if (note) h += `<div class="note">${esc(note)}</div>`;
+  h += '<ol>' + e[1].map(([p, z]) => `<li>${p ? `<span class="ps">${esc(p)}</span>` : ''}${esc(z)}</li>`).join('') + '</ol>';
+  if (e[2].length){
+    const words = key.split(' ');
+    h += '<h4>例句（Tatoeba）</h4>';
+    for (const id of e[2]){
+      const [en, zh] = DICT.s[id];
+      const ms = [...en.matchAll(/[A-Za-z][A-Za-z'\-]*/g)];
+      const want = words.map(lemmaOf);
+      let hit = null;
+      for (let k = 0; k + words.length <= ms.length && !hit; k++){
+        if (want.every((wl, j) => lemmaOf(norm(ms[k + j][0])) === wl || norm(ms[k + j][0]) === words[j])) hit = [ms[k].index, ms[k + words.length - 1].index + ms[k + words.length - 1][0].length];
+      }
+      const html = hit ? esc(en.slice(0, hit[0])) + '<b>' + esc(en.slice(hit[0], hit[1])) + '</b>' + esc(en.slice(hit[1])) : esc(en);
+      h += `<div class="ex"><button class="say" data-say="${esc(en)}" aria-label="唸例句">${SPK}</button><div class="en">${html}</div><div class="zh">${esc(zh)}</div></div>`;
+    }
+  }
+  return h;
+}
+function placePop(el){
+  const pop = $('pop');
+  const r = el.getBoundingClientRect();
+  pop.style.maxHeight = '';
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  let x = r.left + scrollX + r.width / 2 - w / 2;
+  x = Math.max(scrollX + 12, Math.min(x, scrollX + innerWidth - w - 12));
+  const playerH = document.querySelector('.player').offsetHeight;
+  const spaceBelow = innerHeight - playerH - r.bottom - 18, spaceAbove = r.top - 90;
+  const useBelow = h <= spaceBelow || spaceBelow >= spaceAbove;
+  pop.style.maxHeight = Math.max(220, Math.min(560, useBelow ? spaceBelow : spaceAbove)) + 'px';
+  const h2 = pop.offsetHeight;
+  let y = useBelow ? r.bottom + 10 + scrollY : r.top + scrollY - h2 - 10;
+  pop.style.left = x + 'px'; pop.style.top = y + 'px';
+}
+function closePop(){
+  $('pop').hidden = true;
+  if (popRange) for (let k = popRange[0]; k <= popRange[1]; k++) tokens[k] && tokens[k].el.classList.remove('lk');
+  popRange = null; popTok = -1;
+}
+function sayOnce(text, lang){
+  if (!synth) return;
+  lang = lang || 'en';
+  if (playing){ playing = false; setPlayIcon(); }
+  stopSpeech();
+  const v = voiceFor(lang);
+  const u = new SpeechSynthesisUtterance(text);
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : (lang === 'ja' ? 'ja-JP' : 'en-US');
+  u.rate = rate;
+  setTimeout(() => synth.speak(u), 60);
+}
+async function lookup(i){
+  if (playing) pause();
+  closePop();
+  const pop = $('pop');
+  popTok = i;
+  const el = tokens[i].el;
+  if (!DICT){
+    pop.innerHTML = '<div class="none">字典載入中…（第一次需要一點時間）</div>';
+    pop.hidden = false; placePop(el);
+    try{ await loadDict(n => { if (popTok === i) pop.firstElementChild.textContent = `字典載入中… ${(n / 1048576).toFixed(1)} MB`; }); }
+    catch(err){ if (err instanceof NeedFile){ pop.innerHTML = needFileHtml('en'); bindPick(pop, () => lookup(i)); } else pop.innerHTML = `<div class="none">${esc(err.message)}</div>`; return; }
+    if (popTok !== i) return;
+  }
+  const raw = T.slice(tokens[i].s, tokens[i].e), w = norm(raw);
+  const ph = findPhrase(i);
+  let html, range = [i, i];
+  if (ph){
+    range = [ph.s, ph.e];
+    const shown = T.slice(tokens[ph.s].s, tokens[ph.e].e);
+    html = renderEntry(ph.key, norm(shown) === ph.key ? shown : ph.key, norm(shown) !== ph.key ? `「${shown}」查的是片語 ${ph.key}` : '片語');
+  } else {
+    const D = DICT.d, inf = DICT.i[w];
+    let key = null, note = '';
+    if (D[w]){ key = w; if (inf && D[inf[0]]) note = `也是 ${inf[0]} 的${INF_LAB[inf[1]] || '變化形'}`; }
+    else if (inf && D[inf[0]]){ key = inf[0]; note = `${raw} 是 ${inf[0]} 的${INF_LAB[inf[1]] || '變化形'}`; }
+    else {
+      const m = w.match(/^(.+?)('ll|'d|'ve|'re|'m|'s|n't)$/);
+      if (m){
+        const FULL = { "'ll": 'will', "'d": 'would', "'ve": 'have', "'re": 'are', "'m": 'am', "'s": 'is', "n't": 'not' };
+        let base = m[1], full = FULL[m[2]];
+        if (m[2] === "n't"){ base = { wo: 'will', ca: 'can', sha: 'shall' }[base] || base; }
+        const PRON = /^(i|you|he|she|it|we|they|that|there|here|what|who|where|how|when|why|this|everyone|everybody|nobody|someone|somebody)$/;
+        const pick = m[2] === "n't" ? base : PRON.test(base) ? lemmaOf(full) : base;
+        if (D[pick]){ key = pick; note = `${raw} = ${base} ${full}${m[2] === "'d" ? '（或 had）' : m[2] === "'s" && !PRON.test(base) ? '（或所有格）' : ''}`; }
+      }
+      if (!key){ const g = guessLemma(w); if (g){ key = g; note = `${raw} 可能是 ${g} 的變化形`; } }
+    }
+    html = key ? renderEntry(key, key === w ? raw.replace(/’/g, "'") : key, note)
+      : `<div class="hd"><h3 class="hw">${esc(raw)}</h3><button class="say" data-say="${esc(raw)}" aria-label="唸這個字">${SPK}</button><button class="x" id="popX" aria-label="關閉">✕</button></div><p class="none">離線字典裡查不到這個字（可能是人名、地名或很少見的字）。</p>`;
+  }
+  html += `<div class="ft"><small>ECDICT 英漢詞典 · 離線查詢</small><button class="btn sage" id="popPlay">▶ 從這裡開始唸</button></div>`;
+  pop.innerHTML = html;
+  pop.hidden = false;
+  popRange = range;
+  for (let k = range[0]; k <= range[1]; k++) tokens[k].el.classList.add('lk');
+  placePop(el);
+}
+$('pop').addEventListener('click', e => {
+  const s = e.target.closest('[data-say]');
+  if (s){ sayOnce(s.dataset.say, s.dataset.lang); return; }
+  if (e.target.closest('#popX')){ closePop(); return; }
+  const alt = e.target.closest('[data-alt]');
+  if (alt && JA_STATE){ renderJa(+alt.dataset.alt); return; }
+  if (e.target.closest('#popPlay')){ const st = tokens[popRange ? popRange[0] : popTok].s; closePop(); lastUserScroll = 0; playFrom(st); }
+});
+document.addEventListener('click', e => { if (!$('pop').hidden && !e.target.closest('#pop') && !e.target.closest('.w')) closePop(); });
+addEventListener('resize', () => { if (!$('pop').hidden && popTok >= 0) placePop(tokens[popTok].el); });
+
+/* ---------- offline JA-ZH lookup (JMdict + Tatoeba + Claude-translated common words) ---------- */
+let JD = null, jdP = null, JIDX = null, JA_STATE = null;
+const JA1 = /[぀-ヿ㐀-鿿ｦ-ﾟ々〆]/;
+const POSZH = { n: '名詞', 'n-suf': '名詞（接尾）', 'n-pref': '名詞（接頭）', 'adj-i': 'い形容詞', 'adj-ix': 'い形容詞', 'adj-na': 'な形容詞', 'adj-no': 'の形容詞', 'adj-pn': '連體詞', 'adj-t': 'たる形容詞', 'adj-f': '連體修飾', adv: '副詞', 'adv-to': '副詞（と）', aux: '助動詞', 'aux-v': '助動詞', 'aux-adj': '助形容詞', conj: '接續詞', cop: '斷定詞', ctr: '量詞', exp: '慣用語', int: '感嘆詞', num: '數詞', pn: '代名詞', pref: '接頭詞', prt: '助詞', suf: '接尾詞', v1: '一段動詞', 'v1-s': '一段動詞', vk: 'カ變動詞', vs: 'する動詞', 'vs-i': 'する動詞', 'vs-s': 'する動詞', vz: 'ずる動詞', vi: '自動詞', vt: '他動詞' };
+function posZh(p){ if (POSZH[p]) return POSZH[p]; if (/^v5/.test(p)) return '五段動詞'; return ''; }
+function kata2hira(x){ return x.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)); }
+const RM = {あ:'a',い:'i',う:'u',え:'e',お:'o',か:'ka',き:'ki',く:'ku',け:'ke',こ:'ko',さ:'sa',し:'shi',す:'su',せ:'se',そ:'so',た:'ta',ち:'chi',つ:'tsu',て:'te',と:'to',な:'na',に:'ni',ぬ:'nu',ね:'ne',の:'no',は:'ha',ひ:'hi',ふ:'fu',へ:'he',ほ:'ho',ま:'ma',み:'mi',む:'mu',め:'me',も:'mo',や:'ya',ゆ:'yu',よ:'yo',ら:'ra',り:'ri',る:'ru',れ:'re',ろ:'ro',わ:'wa',ゐ:'i',ゑ:'e',を:'o',ん:'n',が:'ga',ぎ:'gi',ぐ:'gu',げ:'ge',ご:'go',ざ:'za',じ:'ji',ず:'zu',ぜ:'ze',ぞ:'zo',だ:'da',ぢ:'ji',づ:'zu',で:'de',ど:'do',ば:'ba',び:'bi',ぶ:'bu',べ:'be',ぼ:'bo',ぱ:'pa',ぴ:'pi',ぷ:'pu',ぺ:'pe',ぽ:'po',ゔ:'vu',ぁ:'a',ぃ:'i',ぅ:'u',ぇ:'e',ぉ:'o'};
+const RM2 = {ゃ:'ya',ゅ:'yu',ょ:'yo'};
+function romaji(x){
+  x = kata2hira(x); let o = '';
+  for (let i = 0; i < x.length; i++){
+    const c = x[i], n = x[i + 1];
+    if (c === 'っ'){ const r = RM[n] || ''; o += r ? r[0] === 'c' ? 't' : r[0] : ''; continue; }
+    if (c === 'ー'){ o += o.slice(-1); continue; }
+    if (n && RM2[n] && RM[c]){ const b = RM[c]; o += (/^(shi|chi|ji)$/.test(b) ? b.slice(0, -1) + RM2[n].slice(1) : b.slice(0, -1) + RM2[n]); i++; continue; }
+    if (n && /[ぁぃぅぇぉ]/.test(n) && RM[c]){ o += RM[c].slice(0, -1) + RM[n]; i++; continue; }
+    o += RM[c] || c;
+  }
+  return o;
+}
+function loadJa(onp){
+  if (JD) return Promise.resolve(JD);
+  if (jdP) return jdP;
+  jdP = (async () => {
+    const text = await readDictText('ja', onp);
+    const d = JSON.parse(text);
+    const idx = new Map();
+    const add = (k, i, how) => { if (!idx.has(k)) idx.set(k, []); idx.get(k).push([i, how]); };
+    d.e.forEach((e, i) => {
+      for (const k of e[0]) add(k, i, 0);
+      const kanaPrimary = !e[0].length || e[6];
+      for (const r of e[1]){ add(r, i, kanaPrimary ? 1 : 2); const h = kata2hira(r); if (h !== r) add(h, i, kanaPrimary ? 1 : 2); }
+    });
+    JIDX = idx; JD = d;
+    return d;
+  })();
+  jdP.catch(() => { jdP = null; });
+  return jdP;
+}
+function jget(form){
+  const a = JIDX.get(form) || (form !== kata2hira(form) ? JIDX.get(kata2hira(form)) : null);
+  if (!a) return [];
+  return a.slice().sort((x, y) => (x[1] === 2) - (y[1] === 2) || x[0] - y[0]);
+}
+const AUX = ['くなかった','くなくて','くなければ','させられ','ませんでした','ていました','ています','てしまった','てしまう','でしまった','でしまう','てください','でください','ましょう','ません','ました','なかった','なければ','たかった','たくない','ちゃった','じゃった','させ','られ','ます','まし','ない','なく','なくて','たい','ちゃう','じゃう','ている','ていた','でいる','でいた','てる','てた','でる','でた','れば','ずに','そう','すぎる','すぎ','ながら','なさい','かった','くない','くて','ければ','よう','て','で','た','だ','ば','う','ろ','ず','れ','せ','く','さ'];
+AUX.sort((a, b) => b.length - a.length);
+const AUXLAB = [['くなかった','過去否定'],['くなくて','否定て形'],['くなければ','不……的話'],['ませんでした','禮貌・過去否定'],['ませんでし','禮貌・過去否定'],['ました','ます形・過去'],['ません','ます形・否定'],['ましょう','……吧（邀請）'],['ます','ます形（禮貌）'],['まし','ます形'],['なかった','過去否定'],['なければ','不……的話'],['なくて','否定て形'],['ない','否定'],['なく','否定'],['たかった','想要（過去）'],['たくない','不想'],['たい','想要……'],['ちゃった','……掉了'],['じゃった','……掉了'],['ちゃう','……掉'],['じゃう','……掉'],['てしまった','……完了'],['てしまう','……完'],['でしまった','……完了'],['でしまう','……完'],['てください','請……'],['でください','請……'],['ていました','過去進行（禮貌）'],['ています','進行／持續（禮貌）'],['ている','進行／持續'],['ていた','過去進行'],['でいる','進行／持續'],['でいた','過去進行'],['てる','進行／持續'],['てた','過去進行'],['でる','進行／持續'],['でた','過去進行'],['させられ','使役被動'],['させ','使役'],['られ','被動／可能'],['れば','假定形'],['ければ','假定形'],['ずに','不……就'],['そう','看起來……'],['すぎる','過於……'],['すぎ','過於……'],['ながら','一邊……'],['なさい','命令（請……）'],['かった','過去式'],['くない','否定'],['くて','て形'],['よう','意志形'],['て','て形'],['で','て形'],['た','過去式'],['だ','過去式'],['ば','假定形'],['う','意志形'],['ろ','命令形'],['ず','否定（文語）'],['れ','被動／可能'],['せ','使役'],['く','副詞形'],['さ','名詞化']];
+const AUXL = new Map(AUXLAB);
+function eatTail(rest){
+  let n = 0, parts = [];
+  const STEM = /^(させられ|させ|られ|れ|せ|すぎ)$/, ADJ = /^(ない|たい|たくない|くない|なく)$/;
+  for (let k = 0; k < 5; k++){
+    const r = rest.slice(n);
+    const last = parts[parts.length - 1];
+    let pool = AUX;
+    if (last && ADJ.test(last)) pool = ['かった', 'くて', 'ければ', 'そう'];
+    else if (last && !STEM.test(last)) break;
+    const a = pool.find(x => r.startsWith(x));
+    if (!a) break;
+    parts.push(a); n += a.length;
+  }
+  return { n, parts };
+}
+const V5 = { う: 'わいえおっ', く: 'かきけこい', ぐ: 'がぎげごい', す: 'さしせそし', つ: 'たちてとっ', ぬ: 'なにねのん', ぶ: 'ばびべぼん', む: 'まみめもん', る: 'らりれろっ' };
+function hasPos(e, re){ return e[2].some(p => re.test(p)); }
+function jaCandidates(text){
+  const out = [];
+  const max = Math.min(12, text.length);
+  for (let L = max; L >= 1; L--){
+    const p = text.slice(0, L), rest = text.slice(L);
+    for (const [i, how] of jget(p)){
+      const e = JD.e[i];
+      let ext = L, note = '';
+      if (hasPos(e, /^vs/) && /^[しさせす]/.test(rest)){ const t = eatTail(rest.slice(1)); ext = L + 1 + t.n; note = `${text.slice(0, ext)}：${p}＋する` + (t.parts.length ? '（' + t.parts.map(a => AUXL.get(a)).filter(Boolean).join('・') + '）' : ''); }
+      out.push({ i, ext, how, note, base: p, infl: 0 });
+    }
+    const c = rest[0];
+    if (!c) continue;
+    for (const u in V5){
+      if (!V5[u].includes(c)) continue;
+      for (const [i, how] of jget(p + u)){
+        const e = JD.e[i]; if (!hasPos(e, /^v5/)) continue;
+        if (u === 'く' && c === 'い' && hasPos(e, /^v5k-s/)) continue;
+        if (c === 'っ' && hasPos(e, /^v5k-s/)) {}
+        const t = eatTail(rest.slice(1));
+        if (!t.n && !/[わいえお]/.test(c) && !/[りちしみびにぎき]/.test(c)) continue;
+        out.push({ i, ext: L + 1 + t.n, how, base: p + u, parts: t.parts, infl: 1 });
+      }
+    }
+    if (V5.く.includes(c) || c === 'っ'){
+      for (const [i, how] of jget(p + 'く')){ const e = JD.e[i]; if (!hasPos(e, /^v5k-s/)) continue; const t = eatTail(rest.slice(1)); out.push({ i, ext: L + 1 + t.n, how, base: p + 'く', parts: t.parts, infl: 1 }); }
+    }
+    { const t = eatTail(rest);
+      if (t.n) for (const [i, how] of jget(p + 'る')){ const e = JD.e[i]; if (!hasPos(e, /^(v1|vk)/)) continue; out.push({ i, ext: L + t.n, how, base: p + 'る', parts: t.parts, infl: 1 }); } }
+    if (/[くかけさそすき]/.test(c)){
+      const t = eatTail(rest);
+      for (const [i, how] of jget(p + 'い')){ const e = JD.e[i]; if (!hasPos(e, /^adj-i/)) continue; out.push({ i, ext: L + t.n, how, base: p + 'い', parts: t.parts, infl: 1 }); }
+    }
+  }
+  if (/^[しさせ]/.test(text)){
+    const t = eatTail(text.slice(1));
+    if (t.n) for (const [i, how] of jget('する')) out.push({ i, ext: 1 + t.n, how, base: 'する', parts: t.parts, infl: 1 });
+  }
+  if (/^[きこ]/.test(text) && !/^[きこ]る/.test(text)){
+    const t = eatTail(text.slice(1));
+    if (t.n) for (const [i, how] of jget('くる')) out.push({ i, ext: 1 + t.n, how, base: 'くる', parts: t.parts, infl: 1 });
+  }
+  out.sort((a, b) => b.ext - a.ext || (a.how === 2) - (b.how === 2) || a.infl - b.infl || a.i - b.i);
+  const seen = new Set();
+  return out.filter(c => !seen.has(c.i) && seen.add(c.i));
+}
+function renderJa(k){
+  const st = JA_STATE, c = st.cands[k], e = JD.e[c.i];
+  const head = e[0][0] || e[1][0], read = e[1][0];
+  const surf = st.text.slice(0, c.ext);
+  let note = c.note || '';
+  if (c.infl){
+    const lab = (c.parts || []).map(a => AUXL.get(a)).filter(Boolean);
+    note = `${surf} 是 ${c.base} 的${lab.length ? lab.join('・') : '變化形'}`;
+  }
+  const pos = [...new Set(e[2].map(posZh).filter(Boolean))].slice(0, 3);
+  let h = `<div class="hd"><h3 class="hw" lang="ja">${esc(head)}</h3><button class="say" data-say="${esc(read)}" data-lang="ja" aria-label="唸這個字">${SPK}</button><button class="x" id="popX" aria-label="關閉">✕</button></div>`;
+  h += `<div class="ipa" lang="ja">${e[0].length ? esc(read) + '　' : ''}${esc(e[2].includes('prt') && read === 'は' ? 'wa（當助詞時唸作「わ」）' : e[2].includes('prt') && read === 'へ' ? 'e（當助詞時唸作「え」）' : romaji(read))}${pos.length ? '　·　' + esc(pos.join('、')) : ''}</div>`;
+  if (note) h += `<div class="note" lang="ja">${esc(note)}</div>`;
+  if (e[4]) h += `<ol><li class="zhm">${esc(e[4])}</li></ol>`;
+  h += `<ol class="ens">` + e[3].map(([ps, g]) => `<li>${esc(g)}</li>`).join('') + `</ol>`;
+  if (!e[4]) h += `<p class="enhint">這個字還沒有中文解釋，先顯示 JMdict 的英文解釋。</p>`;
+  if (e[5].length){
+    h += '<h4>例句（Tatoeba）</h4>';
+    const forms = e[0].concat(e[1]);
+    for (const id of e[5]){
+      const [ja, zh] = JD.s[id];
+      let html = esc(ja);
+      const f = forms.map(x => x.replace(/[るいうくぐすつぬぶむ]$/, '')).filter(x => x).sort((a, b) => b.length - a.length).find(x => ja.includes(x));
+      if (f){ const at = ja.indexOf(f); html = esc(ja.slice(0, at)) + '<b>' + esc(ja.slice(at, at + f.length)) + '</b>' + esc(ja.slice(at + f.length)); }
+      h += `<div class="ex"><button class="say" data-say="${esc(ja)}" data-lang="ja" aria-label="唸例句">${SPK}</button><div class="en" lang="ja">${html}</div><div class="zh">${esc(zh)}</div></div>`;
+    }
+  }
+  const seenO = new Set([(e[0][0] || '') + '|' + e[1][0]]);
+  const others = st.cands.map((x, j) => [x, j]).filter(([x, j]) => { if (j === k) return false; const o = JD.e[x.i], key = (o[0][0] || '') + '|' + o[1][0]; if (seenO.has(key)) return false; seenO.add(key); return true; }).slice(0, 4);
+  if (others.length){
+    h += '<h4>其他可能</h4><div class="alts">' + others.map(([x, j]) => { const o = JD.e[x.i]; const zh = o[4] || (o[3][0] ? o[3][0][1] : ''); return `<button class="alt" data-alt="${j}" lang="ja"><b>${esc(st.text.slice(0, x.ext))}</b> → ${esc(o[0][0] || o[1][0])}【${esc(o[1][0])}】<span>${esc(zh.slice(0, 26))}</span></button>`; }).join('') + '</div>';
+  }
+  h += `<div class="ft"><small>JMdict（EDRDG, CC BY-SA）· Tatoeba · 離線查詢</small><button class="btn sage" id="popPlay">▶ 從這裡開始唸</button></div>`;
+  $('pop').innerHTML = h;
+  if (popRange) for (let q = popRange[0]; q <= popRange[1]; q++) tokens[q] && tokens[q].el.classList.remove('lk');
+  const a = st.i, endOff = tokens[a].s + c.ext;
+  let b = a; while (b + 1 < tokens.length && tokens[b + 1].s < endOff) b++;
+  popRange = [a, b];
+  for (let q = a; q <= b; q++) tokens[q].el.classList.add('lk');
+  placePop(tokens[a].el);
+}
+async function jaLookup(i){
+  if (playing) pause();
+  closePop();
+  const pop = $('pop');
+  popTok = i;
+  const el = tokens[i].el;
+  if (!JD){
+    pop.innerHTML = '<div class="none">日文字典載入中…（第一次需要一點時間）</div>';
+    pop.hidden = false; placePop(el);
+    try{ await loadJa(n => { if (popTok === i) pop.firstElementChild.textContent = `日文字典載入中… ${(n / 1048576).toFixed(1)} MB`; }); }
+    catch(err){ if (err instanceof NeedFile){ pop.innerHTML = needFileHtml('ja'); bindPick(pop, () => jaLookup(i)); } else pop.innerHTML = `<div class="none">${esc(err.message)}</div>`; return; }
+    if (popTok !== i) return;
+  }
+  const tokS = tokens[i].s, tokE = tokens[i].e;
+  let end = T.indexOf('\n', tokS); if (end < 0) end = T.length;
+  let best = null;
+  for (let b = 0; b <= 4; b++){
+    const st = tokS - b;
+    if (st < 0 || (b && !JA1.test(T[st]))) break;
+    const text = T.slice(st, Math.min(end, st + 16));
+    let cs = jaCandidates(text).filter(c => st + c.ext > tokS);
+    if (b) cs = cs.filter(c => c.infl && c.ext > b);
+    if (!cs.length) continue;
+    const full = cs[0].ext >= (tokE - st);
+    if (!best) best = { st, text, cands: cs, full };
+    else if (b && /^[\u3040-\u309f]+$/.test(T.slice(tokS, tokE)) && /[\u3400-\u9fff々]/.test(T[st]) && st + cs[0].ext >= best.st + best.cands[0].ext) best = { st, text, cands: cs, full };
+    else if (!best.full && full) best = { st, text, cands: cs, full };
+  }
+  const text = best ? best.text : T.slice(tokS, Math.min(end, tokS + 16));
+  const cands = best ? best.cands : [];
+  let ti = i; if (best) while (ti > 0 && tokens[ti].s > best.st) ti--;
+  JA_STATE = { i: ti, text, cands };
+  pop.hidden = false;
+  if (!cands.length){
+    const raw = T.slice(tokens[i].s, tokens[i].e);
+    pop.innerHTML = `<div class="hd"><h3 class="hw" lang="ja">${esc(raw)}</h3><button class="say" data-say="${esc(raw)}" data-lang="ja" aria-label="唸">${SPK}</button><button class="x" id="popX" aria-label="關閉">✕</button></div><p class="none">離線字典裡查不到這個詞（可能是人名、地名或很少見的詞）。</p><div class="ft"><small>JMdict · 離線查詢</small><button class="btn sage" id="popPlay">▶ 從這裡開始唸</button></div>`;
+    popRange = [i, i]; el.classList.add('lk'); placePop(el);
+    return;
+  }
+  renderJa(0);
+}
+
+/* ---------- dialog ---------- */
+function openDlg(){
+  if (playing) pause();
+  $('ttl').value = ''; $('src').value = ''; status(''); progress(null);
+  $('dlg').hidden = false;
+  setTimeout(() => $('src').focus(), 30);
+}
+function closeDlg(){ $('dlg').hidden = true; }
+$('newBtn').onclick = openDlg;
+$('cancel').onclick = closeDlg;
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeDlg(); });
+$('pickBtn').onclick = () => $('file').click();
+$('file').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
+const drop = $('drop');
+for (const el of [drop, $('src')]){
+  el.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  el.addEventListener('dragleave', () => drop.classList.remove('over'));
+  el.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+}
+$('src').addEventListener('paste', e => {
+  const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^image\//.test(f.type));
+  if (files.length){ e.preventDefault(); handleFiles(files); }
+});
+$('go').onclick = () => {
+  const text = clean($('src').value);
+  if (!text){ status('請先貼上文字或匯入檔案。', true); return; }
+  let title = $('ttl').value.trim();
+  if (!title) title = text.split('\n')[0].slice(0, 40);
+  const d = { id: 'd' + Date.now(), title, text, pos: 0, t: Date.now() };
+  docs.push(d);
+  if (docs.length > 30) docs = docs.sort((a, b) => b.t - a.t).slice(0, 30);
+  store.set('reader.docs', docs);
+  closeDlg();
+  openDoc(d);
+};
+
+/* ---------- controls ---------- */
+$('text').addEventListener('click', e => {
+  const el = e.target.closest('.w');
+  if (!el) return;
+  const i = +el.dataset.i, t = tokens[i];
+  const tx = T.slice(t.s, t.e);
+  e.stopPropagation();
+  if (JA1.test(tx)){ jaLookup(i); return; }
+  if (/[A-Za-z]/.test(tx)){ lookup(i); return; }
+  closePop();
+  lastUserScroll = 0;
+  playFrom(t.s);
+});
+$('play').onclick = toggle;
+$('prev').onclick = () => jumpSent(-1);
+$('next').onclick = () => jumpSent(1);
+$('restart').onclick = () => { lastUserScroll = 0; if (playing) playFrom(0); else { markSent(0); setTok(0); savePos(); scrollTo(0, 0); } };
+$('seek').oninput = e => { const k = +e.target.value; if (!sents[k]) return; lastUserScroll = 0; markSent(k); setTok(tokAt(sents[k].s)); };
+$('seek').onchange = e => { const k = +e.target.value; if (playing && sents[k]) playFrom(sents[k].s); else savePos(); };
+$('hlOff').value = hlOff;
+const hlTxt = x => (x > 0 ? '提前 ' : x < 0 ? '延後 ' : '') + Math.abs(x).toFixed(2) + ' 秒';
+$('hlOffOut').textContent = hlTxt(hlOff);
+$('hlOff').oninput = e => { hlOff = +e.target.value; $('hlOffOut').textContent = hlTxt(hlOff); store.set('reader.hloff', hlOff); };
+$('rate').value = rate;
+$('rateOut').textContent = rate.toFixed(2) + 'x';
+$('rate').oninput = e => {
+  rate = +e.target.value;
+  $('rateOut').textContent = rate.toFixed(2) + 'x';
+  store.set('reader.rate', rate);
+  clearTimeout(rateTimer);
+  if (playing) rateTimer = setTimeout(() => playFrom(curOffset()), 300);
+};
+for (const [sel, key] of [[$('vEn'), 'reader.vEn'], [$('vJa'), 'reader.vJa']]){
+  sel.onchange = () => { store.set(key, sel.value); updateModes(); if (playing) playFrom(curOffset()); };
+}
+const setFs = d => { fs = Math.min(36, Math.max(15, fs + d)); $('text').style.setProperty('--fs', fs + 'px'); store.set('reader.fs', fs); };
+$('fsDown').onclick = () => setFs(-2);
+$('fsUp').onclick = () => setFs(2);
+$('libBtn').onclick = () => { const s = $('lib').classList.toggle('show'); $('libBtn').setAttribute('aria-expanded', s); };
+addEventListener('wheel', () => { lastUserScroll = Date.now(); }, { passive: true });
+addEventListener('touchmove', () => { lastUserScroll = Date.now(); }, { passive: true });
+addEventListener('keydown', e => {
+  if (!$('dlg').hidden){ if (e.key === 'Escape') closeDlg(); return; }
+  if (!$('pop').hidden && e.key === 'Escape'){ closePop(); return; }
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
+  if (e.key === ' '){ e.preventDefault(); toggle(); }
+  else if (e.key === 'ArrowLeft'){ e.preventDefault(); jumpSent(-1); }
+  else if (e.key === 'ArrowRight'){ e.preventDefault(); jumpSent(1); }
+});
+addEventListener('beforeunload', () => { savePos(); if (synth) synth.cancel(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(); });
+
+/* ---------- start ---------- */
+if (synth){
+  fillVoices();
+  synth.onvoiceschanged = fillVoices;
+  setTimeout(fillVoices, 600);
+}
+const last = store.get('reader.last', '');
+openDoc(docs.find(d => d.id === last) || docs.sort((a, b) => b.t - a.t)[0] || SAMPLE);
+setPlayIcon();
+if (!synth) checkVoices();
+setTimeout(() => { if (/[A-Za-z]{3}/.test(T)) loadDict().catch(() => {}); }, 2500);
+setTimeout(() => { if (JA1.test(T)) loadJa().catch(() => {}); }, 4000);
+}
+</script>
+</body>
+</html>
