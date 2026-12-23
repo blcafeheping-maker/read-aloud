@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>英日文朗讀器</title>
-<meta name="claude:search" content="A reading-aloud tool for English and Japanese articles. Import pasted text, .txt or saved .html web pages, or photos of text that Claude transcribes, then listen with word-by-word highlighting, choose a voice and adjust the speed. Clicking an English or Japanese word opens an offline dictionary card (English-Chinese, Japanese with readings and conjugation) with IPA, meanings and example sentences. Warm Morandi and earth-tone reading page (oat, terracotta, sage) with a light blue highlighter on the word being spoken, like a karaoke-style text-to-speech reader.">
+<meta name="claude:search" content="A reading-aloud tool for English, Japanese and Chinese articles. Import pasted text, .txt or saved .html web pages, or photos of text that Claude transcribes, then listen with word-by-word highlighting, choose a voice and adjust the speed. Clicking an English or Japanese word opens an offline dictionary card (English-Chinese, Japanese with readings and conjugation) with IPA, meanings and example sentences. Warm Morandi and earth-tone reading page (oat, terracotta, sage) with a light blue highlighter on the word being spoken, like a karaoke-style text-to-speech reader.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Noto+Serif+JP:wght@400;600&display=swap" rel="stylesheet">
@@ -133,6 +133,7 @@ button{cursor:pointer}
     <label class="rate" title="只在「位置用推算」時有用：標記落後就往右調，跑太快就往左調"><span class="lbl">標記微調</span><input type="range" id="hlOff" min="-1" max="1" step="0.05" value="0"><output id="hlOffOut">0.00 秒</output></label>
     <label class="grp"><span class="lbl">英文語音</span><select id="vEn"></select><span class="mode" id="mEn"></span></label>
     <label class="grp"><span class="lbl">日文語音</span><select id="vJa"></select><span class="mode" id="mJa"></span></label>
+    <label class="grp"><span class="lbl">中文語音</span><select id="vZh"></select><span class="mode" id="mZh"></span></label>
     <div class="fs" role="group" aria-label="字體大小"><button id="fsDown" aria-label="字變小">A−</button><button id="fsUp" aria-label="字變大">A+</button></div>
     <span class="pos" id="pos"></span>
   </div>
@@ -530,7 +531,7 @@ a.length>D&&(D=a.length,p=0|1.25*D+7200,r=new Int8Array(p));a=u.lame_encode_buff
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
-  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 const synth = window.speechSynthesis;
 const JA_RE = /[぀-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ]/g;
@@ -561,12 +562,16 @@ let cps = store.get('reader.cps', {});
 let estRaf = 0, estState = null, saveTimer = 0, rateTimer = 0, lastUserScroll = 0;
 
 /* ---------- text model ---------- */
+let DOC_KANA = false;
+const KANA_G = /[\u3040-\u30ff\uff66-\uff9f]/g;
+function hasKanaDoc(s){ const k = (s.match(KANA_G) || []).length, j = (s.match(JA_RE) || []).length; return k >= 3 && k / (j || 1) > 0.05; }
 function langOf(s){
+  if (KANA_RE.test(s)) return 'ja';
   const j = (s.match(JA_RE) || []).length;
   const n = s.replace(/\s/g, '').length || 1;
-  return (KANA_RE.test(s) || j / n > 0.3) ? 'ja' : 'en';
+  return j / n > 0.3 ? (DOC_KANA ? 'ja' : 'zh') : 'en';
 }
-function docLangOf(s){ const j = (s.match(JA_RE) || []).length; const n = s.replace(/\s/g, '').length || 1; return j / n > 0.3 ? 'ja' : 'en'; }
+function docLangOf(s){ const j = (s.match(JA_RE) || []).length; const n = s.replace(/\s/g, '').length || 1; return j / n > 0.3 ? (hasKanaDoc(s) ? 'ja' : 'zh') : 'en'; }
 function seg(locale, g){ try{ return new Intl.Segmenter(locale, { granularity: g }); }catch(e){ return null; } }
 
 function chunkSentence(s, e){
@@ -588,10 +593,11 @@ function build(){
   const box = $('text');
   box.textContent = '';
   tokens = []; starts = []; sents = []; tokSent = [];
+  DOC_KANA = hasKanaDoc(T);
   const docLang = docLangOf(T);
-  box.lang = docLang;
-  const wSeg = seg(docLang === 'ja' ? 'ja' : 'en', 'word');
-  const sSeg = seg(docLang === 'ja' ? 'ja' : 'en', 'sentence');
+  box.lang = docLang === 'zh' ? 'zh-Hant' : docLang;
+  const wSeg = seg(docLang === 'en' ? 'en' : docLang, 'word');
+  const sSeg = seg(docLang === 'en' ? 'en' : docLang, 'sentence');
   const frag = document.createDocumentFragment();
   let base = 0;
   for (const line of T.split('\n')){
@@ -646,7 +652,7 @@ function sentAt(off){
 /* ---------- highlighting ---------- */
 function markSent(k){
   if (k === curSent) return;
-  if (curSent >= 0) for (const t of tokens) if (t.el.classList.contains('cs')) t.el.classList.remove('cs');
+  if (curSent >= 0 && sents[curSent]){ const P = sents[curSent]; for (let i = tokAt(P.s); i < tokens.length && tokens[i].s < P.e; i++) tokens[i].el.classList.remove('cs'); }
   curSent = k;
   if (k < 0) return;
   const S = sents[k];
@@ -679,14 +685,15 @@ function savePos(){
 function voiceKey(v){ return v ? v.voiceURI || v.name : ''; }
 function fillVoices(){
   voices = synth ? synth.getVoices() : [];
-  for (const [lang, sel, keyName] of [['en', $('vEn'), 'reader.vEn'], ['ja', $('vJa'), 'reader.vJa']]){
-    const list = voices.filter(v => (v.lang || '').replace('_', '-').toLowerCase().startsWith(lang));
-    list.sort((a, b) => (/natural|neural|online|premium|enhanced/i.test(b.name) - /natural|neural|online|premium|enhanced/i.test(a.name)) || a.name.localeCompare(b.name));
+  for (const [lang, sel, keyName] of [['en', $('vEn'), 'reader.vEn'], ['ja', $('vJa'), 'reader.vJa'], ['zh', $('vZh'), 'reader.vZh']]){
+    const list = voices.filter(v => { const l = (v.lang || '').replace('_', '-').toLowerCase(); return l.startsWith(lang) || (lang === 'zh' && (l.startsWith('cmn') || l.startsWith('yue'))); });
+    const zr = v => { const l = (v.lang || '').replace('_', '-').toLowerCase(); return /tw|hant/.test(l) ? 0 : /hk|yue/.test(l) ? 1 : 2; };
+    list.sort((a, b) => (lang === 'zh' ? zr(a) - zr(b) : 0) || (/natural|neural|online|premium|enhanced/i.test(b.name) - /natural|neural|online|premium|enhanced/i.test(a.name)) || a.name.localeCompare(b.name));
     const saved = store.get(keyName, '');
     sel.innerHTML = '';
     if (!list.length){
       const o = document.createElement('option');
-      o.textContent = lang === 'ja' ? '找不到日文語音' : '找不到英文語音';
+      o.textContent = lang === 'ja' ? '找不到日文語音' : lang === 'zh' ? '找不到中文語音' : '找不到英文語音';
       o.value = '';
       sel.appendChild(o); sel.disabled = true;
       continue;
@@ -695,21 +702,21 @@ function fillVoices(){
     for (const v of list){
       const o = document.createElement('option');
       o.value = voiceKey(v);
-      o.textContent = `${v.name.replace(/^Microsoft |^Google /, '').replace(/ - (English|Japanese).*$/, '')} · ${v.lang}${v.localService ? '' : ' · 線上'}`;
+      o.textContent = `${v.name.replace(/^Microsoft |^Google /, '').replace(/ - (English|Japanese|Chinese).*$/, '')} · ${v.lang}${v.localService ? '' : ' · 線上'}`;
       sel.appendChild(o);
     }
-    const pick = list.find(v => voiceKey(v) === saved) || list.find(v => /natural/i.test(v.name)) || list.find(v => v.default) || list[0];
+    const pick = list.find(v => voiceKey(v) === saved) || (lang === 'zh' && list.find(v => zr(v) === 0 && /natural/i.test(v.name))) || (lang === 'zh' && list.find(v => zr(v) === 0)) || list.find(v => /natural/i.test(v.name)) || list.find(v => v.default) || list[0];
     sel.value = voiceKey(pick);
   }
   updateModes();
   checkVoices();
 }
 function voiceFor(lang){
-  const key = (lang === 'ja' ? $('vJa') : $('vEn')).value;
+  const key = (lang === 'ja' ? $('vJa') : lang === 'zh' ? $('vZh') : $('vEn')).value;
   return voices.find(v => voiceKey(v) === key) || null;
 }
 function updateModes(){
-  for (const [lang, el] of [['en', $('mEn')], ['ja', $('mJa')]]){
+  for (const [lang, el] of [['en', $('mEn')], ['ja', $('mJa')], ['zh', $('mZh')]]){
     const v = voiceFor(lang);
     const s = v ? support[voiceKey(v)] : undefined;
     el.textContent = !v ? '' : s === true ? '逐字精準' : s === false ? '位置用推算' : '';
@@ -724,6 +731,9 @@ function checkVoices(){
   const needJa = sents.some(s => s.lang === 'ja');
   if (needJa && voices.length && !voices.some(v => /^ja/i.test(v.lang))){
     w.textContent = '這台電腦沒有日文語音。Windows：設定 › 時間與語言 › 語音 › 新增語音（日本語）；Mac：系統設定 › 輔助使用 › 朗讀內容 › 系統語音。用 Edge 瀏覽器也會內建線上日文語音。';
+    w.hidden = false;
+  } else if (sents.some(s => s.lang === 'zh') && voices.length && !voices.some(v => /^(zh|cmn|yue)/i.test(v.lang))){
+    w.textContent = '這台電腦沒有中文語音。Windows：設定 › 時間與語言 › 語音 › 新增語音（中文（台灣））；Mac：系統設定 › 輔助使用 › 朗讀內容 › 系統語音。用 Edge 瀏覽器也會內建線上中文語音。';
     w.hidden = false;
   } else w.hidden = true;
 }
@@ -758,10 +768,11 @@ function toggle(){ if (playing) pause(); else playFrom(curOffset()); }
 function weight(t, lang){
   const s = T.slice(t.s, t.e);
   if (!t.word){
-    if (/[.。!?！？]/.test(s)) return lang === 'ja' ? 3 : 6;
-    if (/[,，、;；:：]/.test(s)) return lang === 'ja' ? 2 : 4;
+    if (/[.。!?！？]/.test(s)) return lang === 'en' ? 6 : 3;
+    if (/[,，、;；:：]/.test(s)) return lang === 'en' ? 4 : 2;
     return 0.5;
   }
+  if (lang === 'zh'){ let w = 0; for (const ch of s) w += /[a-z0-9]/i.test(ch) ? 0.6 : 1; return w; }
   if (lang === 'ja'){
     let w = 0;
     for (const ch of s) w += /[㐀-鿿]/.test(ch) ? 1.7 : /[a-z0-9]/i.test(ch) ? 0.6 : 1;
@@ -785,7 +796,7 @@ function speakSent(k, from){
   const g = ++gen;
   const u = new SpeechSynthesisUtterance(text);
   if (v) u.voice = v;
-  u.lang = v ? v.lang : (S.lang === 'ja' ? 'ja-JP' : 'en-US');
+  u.lang = v ? v.lang : (S.lang === 'ja' ? 'ja-JP' : S.lang === 'zh' ? 'zh-TW' : 'en-US');
   u.rate = rate;
   markSent(k);
   setTok(tokAt(from));
@@ -843,7 +854,7 @@ function clauseEnd(from, e, lang){
 function startEst(g, range, vk, lang, t0){
   stopEst();
   const key = vk + '|' + lang;
-  const base = cps[key] || (lang === 'ja' ? 8.5 : 15);
+  const base = cps[key] || (lang === 'ja' ? 8.5 : lang === 'zh' ? 5 : 15);
   const step = () => {
     if (g !== gen) return;
     const w = Math.max(0, (performance.now() - t0) / 1000 + hlOff) * base * rate;
@@ -874,7 +885,7 @@ function openDoc(d){
   $('sampleNote').hidden = !d.sample;
   const chars = T.replace(/\s/g, '').length;
   $('meta').textContent = '';
-  for (const s of [docLangOf(T) === 'ja' ? '日文為主' : '英文為主', `${chars.toLocaleString()} 字元`, d.src || '']) if (s){ const x = document.createElement('span'); x.textContent = s; $('meta').appendChild(x); }
+  for (const s of [({ ja: '日文為主', zh: '中文為主', en: '英文為主' })[docLangOf(T)], `${chars.toLocaleString()} 字元`, d.src || '']) if (s){ const x = document.createElement('span'); x.textContent = s; $('meta').appendChild(x); }
   build();
   const pos = d.sample ? store.get('reader.samplePos', 0) : (d.pos || 0);
   if (tokens.length){ markSent(sentAt(pos)); setTok(tokAt(pos)); }
@@ -1203,7 +1214,7 @@ function sayOnce(text, lang){
   const v = voiceFor(lang);
   const u = new SpeechSynthesisUtterance(text);
   if (v) u.voice = v;
-  u.lang = v ? v.lang : (lang === 'ja' ? 'ja-JP' : 'en-US');
+  u.lang = v ? v.lang : (lang === 'ja' ? 'ja-JP' : lang === 'zh' ? 'zh-TW' : 'en-US');
   u.rate = rate;
   setTimeout(() => synth.speak(u), 60);
 }
@@ -1490,9 +1501,17 @@ $('go').onclick = () => {
   const d = { id: 'd' + Date.now(), title, text, pos: 0, t: Date.now() };
   docs.push(d);
   if (docs.length > 30) docs = docs.sort((a, b) => b.t - a.t).slice(0, 30);
-  store.set('reader.docs', docs);
+  let saved = store.set('reader.docs', docs), dropped = 0;
+  while (!saved && docs.length > 1){
+    const old = docs.filter(x => x !== d).sort((a, b) => a.t - b.t)[0];
+    docs = docs.filter(x => x !== old); dropped++;
+    saved = store.set('reader.docs', docs);
+  }
   closeDlg();
   openDoc(d);
+  const w = $('warn');
+  if (!saved){ w.textContent = `這篇文章太長（${text.length.toLocaleString()} 字元），瀏覽器存不下，關掉頁面後要重新匯入。朗讀和查詢都可以正常使用。`; w.hidden = false; }
+  else if (dropped){ w.textContent = `瀏覽器的儲存空間滿了，已經從文章清單刪掉最舊的 ${dropped} 篇。`; w.hidden = false; }
 };
 
 /* ---------- controls ---------- */
@@ -1502,7 +1521,8 @@ $('text').addEventListener('click', e => {
   const i = +el.dataset.i, t = tokens[i];
   const tx = T.slice(t.s, t.e);
   e.stopPropagation();
-  if (JA1.test(tx)){ jaLookup(i); return; }
+  const tl = sents[tokSent[i]] ? sents[tokSent[i]].lang : '';
+  if (JA1.test(tx) && tl !== 'zh'){ jaLookup(i); return; }
   if (/[A-Za-z]/.test(tx)){ lookup(i); return; }
   closePop();
   lastUserScroll = 0;
@@ -1610,7 +1630,7 @@ $('rate').oninput = e => {
   clearTimeout(rateTimer);
   if (playing) rateTimer = setTimeout(() => playFrom(curOffset()), 300);
 };
-for (const [sel, key] of [[$('vEn'), 'reader.vEn'], [$('vJa'), 'reader.vJa']]){
+for (const [sel, key] of [[$('vEn'), 'reader.vEn'], [$('vJa'), 'reader.vJa'], [$('vZh'), 'reader.vZh']]){
   sel.onchange = () => { store.set(key, sel.value); updateModes(); if (playing) playFrom(curOffset()); };
 }
 const setFs = d => { fs = Math.min(36, Math.max(15, fs + d)); $('text').style.setProperty('--fs', fs + 'px'); store.set('reader.fs', fs); };
